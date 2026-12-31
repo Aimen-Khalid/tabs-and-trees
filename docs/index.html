@@ -162,6 +162,12 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--soft);fo
     <ul><li><b>Save first, then delete</b> commits and pushes what is left. If a step fails, nothing is deleted.</li><li>Worktrees go to the Trash, so you can still get files back until you empty it.</li><li>It stops when a file looks like it holds a password or key.</li></ul></div>
     <picture><source srcset="img/delete-dark.png" media="(prefers-color-scheme:dark)"><img class="shot" src="img/delete.png" alt="The question before deleting, naming three uncommitted files that would be lost" loading="lazy"></picture>
   </div>
+
+  <div class="pair">
+    <div><h3>What is filling the rest of your disk?</h3><p>Worktrees are only part of it. One click shows what everything else is, largest first.</p>
+    <ul><li>macOS, caches, apps, your own files, and what Claude and Codex keep.</li><li>Finds the hidden folders the Finder does not show you.</li><li>Click a row to see what is inside, or open it in the Finder. Nothing is deleted from here.</li></ul></div>
+    <picture><source srcset="img/disk-dark.png" media="(prefers-color-scheme:dark)"><img class="shot" src="img/disk.png" alt="A list of what fills the disk, with a bar and a size for each kind" loading="lazy"></picture>
+  </div>
 </section>
 
 <section id="features">
@@ -184,8 +190,14 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--soft);fo
 
   <div class="pair">
     <div><h3>Turn off exactly one thing</h3><p>Close a single tab, hidden browser or server and leave the rest alone. If its session is still working, you are warned first.</p>
-    <ul><li><b>Turn off all</b> closes everything one session started, for when you are done with it. The conversation is kept.</li><li><b>Free memory</b> closes an idle Claude session's program and keeps the conversation. Send a message to carry on.</li><li><b>Keep</b> protects anything you want left open.</li><li>Automatic cleanup is off until you turn it on, and never touches a working session.</li><li>Your other apps are asked to quit normally, so they can offer to save.</li></ul></div>
+    <ul><li><b>Turn off all</b> closes everything one session started, for when you are done with it. The conversation is kept.</li><li><b>Free memory</b> closes an idle Claude session's program and keeps the conversation. Send a message to carry on.</li><li><b>Keep</b> protects anything you want left open.</li><li>Automatic cleanup is off until you turn it on, and never touches a working session.</li></ul></div>
     <picture><source srcset="img/list-dark.png" media="(prefers-color-scheme:dark)"><img class="shot" src="img/list.png" alt="All processes in one list, sorted by GPU, with coloured session names and Turn off buttons" loading="lazy"></picture>
+  </div>
+
+  <div class="pair">
+    <div><h3>Or tick several and close them together</h3><p>Click Select, tick what you want gone in any section, and turn it all off in one go.</p>
+    <ul><li>You see the list first, with a note on anything still in use.</li><li>What no session claims, and your other apps, can be turned off together too.</li><li>Your other apps are asked to quit normally, so they can offer to save. macOS and security software are never on the list.</li></ul></div>
+    <picture><source srcset="img/select-dark.png" media="(prefers-color-scheme:dark)"><img class="shot" src="img/select.png" alt="The question before turning off four things from different sections, each with a checkbox" loading="lazy"></picture>
   </div>
 
   <div class="pair">
@@ -203,7 +215,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--soft);fo
     <li><h3>Dev server links</h3><p>Every session's servers in one place. Click to open, or turn off.</p></li>
     <li><h3>Look inside hidden browsers</h3><p>See live what a session is doing in a browser it opened out of sight. You only watch, so nothing is disturbed.</p></li>
     <li><h3>Branch and commits</h3><p>Which git branch each session is on, how many commits it has, and what is not committed.</p></li>
-    <li><h3>Turn off with one click</h3><p>Stop one browser, tab or server, and leave the rest of the session alone.</p></li>
+    <li><h3>Turn off one thing, or several</h3><p>Stop one browser, tab or server, or tick as many as you like and close them together.</p></li>
     <li><h3>Turn off a whole session</h3><p>Finished with it? One button closes everything it started, before you archive it.</p></li>
     <li><h3>Turn off everything idle</h3><p>One button for all that is left over. You see the list first.</p></li>
     <li><h3>Every worktree in one list</h3><p>With its size, its sessions, and whether the work in it is saved, pushed or merged.</p></li>
@@ -211,7 +223,7 @@ footer{border-top:1px solid var(--line);padding:30px 0 50px;color:var(--soft);fo
     <li><h3>Free memory</h3><p>Close an idle Claude session's program and keep its conversation for later.</p></li>
     <li><h3>Claude and Codex together</h3><p>See both at once or one at a time. Click a session to open it in its own app.</p></li>
     <li><h3>Memory in the menu bar</h3><p>What Claude and Codex hold right now, without opening the window.</p></li>
-    <li><h3>Two ways to look, three to sort</h3><p>By session or each process on its own, by memory, CPU or GPU.</p></li>
+    <li><h3>What fills your disk</h3><p>Caches, apps, hidden folders, old conversations and macOS itself, each with its size.</p></li>
     <li><h3>Your other apps</h3><p>Safari, Chrome, macOS and security software in their own section. Quit your own apps from there.</p></li>
     <li><h3>Why the fan is running</h3><p>A sign appears when it does, with the reason and the two things causing most of it.</p></li>
     <li><h3>History</h3><p>What Claude, Codex and your other apps used over the last hour, day, week or month.</p></li>

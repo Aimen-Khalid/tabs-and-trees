@@ -31,6 +31,7 @@ struct Disk: Identifiable, Equatable {
 
 struct DiskBar: View {
     let disk: Disk, named: Bool
+    var explain: (() -> Void)?            // opens what everything else is
     private var tight: Bool { Double(disk.free) < Double(disk.total) * 0.1 }
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -50,9 +51,10 @@ struct DiskBar: View {
                 part(disk.count == 1 ? "1 worktree" : "\(disk.count) worktrees", disk.trees == 0 && !disk.whole ? "Measuring" : diskSize(disk.trees) + (disk.whole ? "" : " so far"), .chartRest)
                 part("Everything else", diskSize(disk.other), .chartGray)
                 part("Free", diskSize(disk.free), .secondary.opacity(0.3))
+                if let explain { Spacer(minLength: 0); Button("What is everything else?", action: explain).fixedSize() }
             }.font(.callout)
             if tight { Label("This disk is nearly full.", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange) }
-        }.help("Free includes what macOS gives up by itself when room is needed. Deleted worktrees take room until the Trash is emptied.").accessibilityElement(children: .combine)
+        }.help("Free includes what macOS gives up by itself when room is needed. Deleted worktrees take room until the Trash is emptied.").accessibilityElement(children: .contain)
     }
     private func part(_ label: String, _ value: String, _ c: Color) -> some View {
         HStack(spacing: 6) { Circle().fill(c).frame(width: 8, height: 8); Text(label).foregroundStyle(.secondary); Text(value).fontWeight(.medium).monospacedDigit() }.fixedSize()

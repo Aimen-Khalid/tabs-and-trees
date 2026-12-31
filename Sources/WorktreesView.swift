@@ -5,6 +5,7 @@ import AppKit
     @Published var folders: [String] { didSet { if saves { UserDefaults.standard.set(folders, forKey: "projectFolders") } } }
     @Published var trees: [Tree]? { didSet { count() } }
     @Published var disks: [Disk] = []
+    let space = SpaceModel()                  // what everything else is, kept until it is measured again
     /// Free room changes with every worktree that is found, measured or deleted.
     private func count() { if saves { disks = trees.map { Disk.all(folders: folders, trees: $0) } ?? [] } }
     @Published var looking = false
@@ -116,6 +117,8 @@ struct WorktreesView: View {
     }
     @State private var asked: Ask?
     @State private var going: DeletePlan?
+    @State private var explaining = false
+    private func measure() { trees.space.measure(folders: trees.folders, trees: trees.trees ?? []) }
     var forPicture = false
     struct Ask: Identifiable { let id = UUID(); let title: String, message: String; let list: [Tree] }
 
@@ -134,6 +137,7 @@ struct WorktreesView: View {
             DeleteSheet(plan: p, working: names(true), quiet: names(false), saveFirst: { f in going = nil; if let n = new() { trees.note = "\(n) has started working in it, so nothing was done." } else { trees.finish(p.tree, f) } },
                         delete: { going = nil; if let n = new() { trees.note = "\(n) has started working in it, so nothing was done." } else { trees.delete([p.tree], warned: true) } }, cancel: { going = nil })
         }
+        .sheet(isPresented: $explaining) { SpaceSheet(space: trees.space, again: measure, close: { explaining = false }) }
         .alert(asked?.title ?? "", isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }), presenting: asked) { a in
             Button("Delete \(a.list.count == 1 ? "worktree" : "\(a.list.count) worktrees")", role: .destructive) { trees.delete(a.list, warned: false) }
             Button("Cancel", role: .cancel) {}
@@ -163,7 +167,7 @@ struct WorktreesView: View {
                     Button { trees.choose() } label: { Label("Add folder", systemImage: "plus") }.help("Look for projects in another folder too")
                     Spacer(minLength: 0)
                 }
-                ForEach(trees.disks) { DiskBar(disk: $0, named: trees.disks.count > 1) }
+                ForEach(trees.disks) { d in DiskBar(disk: d, named: trees.disks.count > 1, explain: d.id == "/" ? { explaining = true; if trees.space.report == nil { measure() } } : nil) }
                 Picker("Show", selection: $part) { ForEach(Part.allCases, id: \.self) { p in Text("\(p.rawValue) (\(shown(p).count))").tag(p) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }
             if let n = trees.note, !n.isEmpty { Text(n).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }

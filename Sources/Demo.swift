@@ -78,10 +78,22 @@ import AppKit
         return m
     }
 
+    /// What fills the rest of the made-up disk on the worktrees page.
+    static func space(_ d: Disk) -> SpaceModel {
+        let G: UInt64 = 1_000_000_000, m = SpaceModel(); var r = SpaceReport(); r.whole = d.other
+        func part(_ k: Space.Kind, _ gb: UInt64, _ parts: [(String, UInt64)] = []) -> SpacePart {
+            let id = "kind-\(k.rawValue)", (n, t) = Space.title(k)
+            return SpacePart(id: id, name: n, detail: t, bytes: gb * G, parts: (parts.isEmpty ? [("-", gb)] : parts).map { SpacePart(id: id + $0.0, name: $0.0, bytes: $0.1 * G, path: "/") })
+        }
+        r.parts = [part(.files, 142), part(.caches, 88, [("Downloaded AI models", 41), ("Google Chrome", 22), ("Playwright", 14), ("pip", 11)]), part(.mac, 61), part(.apps, 47), part(.claude, 36), part(.hidden, 27), part(.codex, 19), part(.temporary, 6)]
+        r.parts.append(SpacePart(id: "unseen", name: "Not visible to this app", detail: "The Trash, photos, mail, messages, and snapshots macOS keeps", bytes: r.whole - r.parts.reduce(0) { $0 + $1.bytes }))
+        m.report = r; return m
+    }
+
     static func draw(_ folder: String) {
         _ = NSApplication.shared
         func save<V: View>(_ v: V, _ name: String, _ w: CGFloat, _ h: CGFloat, dark: Bool) {
-            let host = NSHostingView(rootView: v.background(Color(nsColor: .windowBackgroundColor))); host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); host.frame = NSRect(x: 0, y: 0, width: w, height: h)
+            let host = NSHostingView(rootView: v.background(Color(nsColor: .windowBackgroundColor))); host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let f = host.fittingSize; host.frame = NSRect(x: 0, y: 0, width: w, height: h > 0 ? h : f.height)     // 0: as tall as it needs
             let win = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false); win.appearance = host.appearance; win.contentView = host
             RunLoop.main.run(until: Date().addingTimeInterval(0.8))
             guard let r = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
@@ -98,6 +110,11 @@ import AppKit
             save(MainView(model: wm, viewers: Viewers(), page: .worktrees, trees: worktrees(s), forPicture: true), "worktrees" + end, 780, 1180, dark: dark)
             let lost = Tree(place: Place(root: "/x", project: "webshop", branch: "checkout-redesign", commit: nil, isWorktree: true, work: Place.Work(changes: 3)), main: "/", commits: Commits(local: 4, pushed: 2), onServer: true, host: "GitHub", bytes: 1840 << 20)
             save(DeleteSheet(plan: DeletePlan(tree: lost, files: ["src/Cart.tsx", "src/Payment.tsx", "src/payment.css"], ignored: [], save: .ready(Finish.Plan(files: ["src/Cart.tsx", "src/Payment.tsx", "src/payment.css"], state: "", branch: "checkout-redesign", remote: "origin", host: "GitHub"))), working: [], quiet: ["Checkout page redesign"], saveFirst: { _ in }, delete: {}, cancel: {}), "delete" + end, 560, 560, dark: dark)
+            if let d = worktrees(s).disks.first { save(SpaceSheet(space: space(d), again: {}, close: {}, open: ["kind-3"], forPicture: true), "disk" + end, 640, 0, dark: dark) }
+            var t = s, un = Group(id: Scanner.unlinked, title: "Not linked to a session", state: .unknown)
+            un.items = [item(.server, "Server localhost:9000", "http.server, no page connected", 60, 0), item(.chrome, "Background browser", "Run by old-test.cjs", 410, 2)]; t.groups.append(un)
+            let on = Set(un.items.map(\.id) + [s.groups[1].items[0].id, "Safari"])
+            save(OffSheet(title: "Turn off 4 things?", bunches: Choose.only(Choose.bunches(t, who: .both, outside: true, pins: []), on), color: wm.color, on: on, turnOff: { _ in }, cancel: {}, forPicture: true), "select" + end, 560, 0, dark: dark)
             save(HistoryView(store: .standard, span: .three, minutes: history, now: Date(), forPicture: true), "history" + end, 920, 2050, dark: dark)
         }
     }

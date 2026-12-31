@@ -56,6 +56,8 @@ Every session starts its own dev server on its own port, and the link gets lost 
 
 - **Turn off** one tab, hidden browser or server. If its session is working, you are warned first.
 - **Turn off all.** Closes everything one session started, for when you are done with it. The conversation is kept.
+- **Select.** Tick exactly what you want closed, in any section, and turn it all off together.
+- **Turn off all, outside your sessions.** What no session claims, and your other apps, have the button too. You see the list first and can untick anything.
 - **Turn off everything idle.** You see the list first, grouped by session, and working sessions are left alone.
 - **Free memory.** Closes an idle Claude session's program and keeps the conversation. Send a message to carry on. A timer or repeating task set inside that session will stop.
 - **Quit Codex.** The Codex app runs all of its sessions in one program, so its memory is freed for all of them together.
@@ -70,6 +72,7 @@ Choose the folders where you keep your projects. The Worktrees tab lists every w
 - **Who uses it.** The Claude and Codex sessions that worked in it, and whether they are working now, open but idle, or not running. Filter by any of these, or by the ones no session uses.
 - **Where the work is.** How many changes are not committed, and how many commits are only on this Mac, pushed to their own branch, in another branch, or already in main.
 - **How much room it takes.** A bar shows your whole disk: what the worktrees take, what everything else takes, and what is free. It warns you when the disk is nearly full.
+- **What everything else is.** Opens a list of what fills the rest of the disk: macOS, caches, apps, your files, hidden folders, and what Claude and Codex keep. Click a row to see what is inside. Nothing is deleted from there.
 
 **Delete worktree** removes the folder and keeps the branch with its commits. Before anything happens it tells you what you would lose, file by file, or that you lose nothing.
 
@@ -127,6 +130,7 @@ Tabs & Trees sends nothing anywhere. It has no account and no tracking. It reads
 - the session names and browser steps Claude writes in `~/.claude`, `~/Library/Application Support/Claude` and `~/Library/Logs/Claude`
 - the session names, the start and end of each task, and the browser steps Codex writes in `~/.codex` and `~/Library/Logs/com.openai.codex`
 - the branch, commits and changes of the project a session works in, and of the folders you choose for the Worktrees tab. It uses the git on your Mac. If a project is in Documents, Downloads or on the Desktop, macOS asks you once if Tabs & Trees may look there. If you say no, everything else still works.
+- the sizes of the folders on your disk, only when you ask what everything else is. It adds up sizes and opens no files. macOS may ask about some folders, and you can say no. The Trash, photos and mail are only counted if you give the app Full Disk Access, which it does not need for anything else.
 
 History is kept in `~/Library/Application Support/Tabs & Trees`.
 

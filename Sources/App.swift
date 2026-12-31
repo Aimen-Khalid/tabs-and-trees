@@ -153,6 +153,29 @@ import UserNotifications
         }
     }
 
+    /// Turns off what was ticked, from any section. Sessions go first, so that they cannot open anything again.
+    func turnOff(_ chosen: [Thing], asked: Snapshot) {
+        note = nil; let ids = chosen.map(\.id); closing.formUnion(ids)
+        Task {
+            await refresh()
+            let (go, left) = Choose.still(chosen, asked: asked, now: snap ?? asked)
+            var stayed: [String] = []
+            func close(_ l: [Thing]) async {
+                await withTaskGroup(of: (String, Bool).self) { g in
+                    for t in l { g.addTask { (t.name, await Choose.off(t)) } }
+                    for await (n, ok) in g where !ok { stayed.append(n) }
+                }
+            }
+            await close(go.filter { if case .engine = $0.what { return true }; return false })
+            await close(go.filter { if case .engine = $0.what { return false }; return true })
+            await refresh(); closing.subtract(ids)
+            let n = go.count - stayed.count
+            note = [n > 0 ? "Turned off \(n == 1 ? "1 thing" : "\(n) things"), about \(size(go.filter { !stayed.contains($0.name) }.reduce(0) { $0 + $1.memory })) in use before." : stayed.isEmpty && left.isEmpty ? "They had already closed." : nil,
+                    stayed.isEmpty ? nil : "Still open: \(stayed.sorted().formatted(.list(type: .and))). \(stayed.count == 1 ? "It" : "They") may be asking whether to save something.",
+                    left.isEmpty ? nil : "Left alone, because \(left.formatted(.list(type: .and))) started working."].compactMap { $0 }.joined(separator: " ")
+        }
+    }
+
     func isPinned(_ i: Item, _ g: Group) -> Bool { pins.contains(Policy.pinKey(i, g)) }
     func togglePin(_ i: Item, _ g: Group) { let k = Policy.pinKey(i, g); if pins.remove(k) == nil { pins.insert(k) } }
 
@@ -184,6 +207,10 @@ struct ContentView: View {
     @State private var pending: Pending?
     @State private var idle: Idle?
     @State private var allBusy = false
+    @State var picking = false
+    @State var chosen: Set<String> = []
+    @State private var offer: Offer?
+    struct Offer: Identifiable { let id = UUID(); let title: String, bunches: [Bunch], on: Set<String>, asked: Snapshot }
     @State private var hold = OrderHold()
     var forPicture = false
 
@@ -193,6 +220,7 @@ struct ContentView: View {
                 header(s)
                 Divider()
                 if forPicture { list(s).frame(maxHeight: .infinity, alignment: .top) } else { ScrollView { list(s) } }
+                if picking { Divider(); pickBar(s) }
             } else {
                 ProgressView("Looking at what Claude has open").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -203,6 +231,9 @@ struct ContentView: View {
                 let still = Set(model.idleItems.map(\.id)), now = list.filter { still.contains($0.id) }
                 idle = nil; if now.isEmpty { model.note = "Nothing was turned off, because none of it is idle any more." } else { model.turnOff(now) }
             }, cancel: { idle = nil })
+        }
+        .sheet(item: $offer) { o in
+            OffSheet(title: o.title, bunches: o.bunches, color: model.color, on: o.on, turnOff: { l in offer = nil; picking = false; chosen = []; model.turnOff(l, asked: o.asked) }, cancel: { offer = nil })
         }
         .alert(pending?.title ?? "", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { p in
             if let g = p.session, p.ending { Button("Turn off everything", role: .destructive) { model.end(g) } }
@@ -397,8 +428,10 @@ struct ContentView: View {
     private func list(_ s: Snapshot) -> some View {
         VStack(spacing: 12) {
             if !s.claudeRunning, model.shownWho != .codex { Text("Claude is not open.").foregroundStyle(.secondary) }
-            if s.hasCodex {
-                HStack { Picker("Sessions of", selection: $model.who) { ForEach(Who.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).fixedSize().help("Whose sessions to show below"); Spacer() }
+            HStack {
+                if s.hasCodex { Picker("Sessions of", selection: $model.who) { ForEach(Who.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).fixedSize().help("Whose sessions to show below") }
+                Spacer()
+                if !picking { Button("Select") { chosen = []; picking = true }.help("Tick several things in any section and turn them off together") }
             }
             HStack(spacing: 14) {
                 Picker("Show", selection: $model.viewBy) { ForEach(ViewBy.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).fixedSize()
@@ -435,14 +468,39 @@ struct ContentView: View {
         case .outside(let o): outsideRow(o, chip: true).padding(.horizontal, 8).padding(.vertical, 5).background(RoundedRectangle(cornerRadius: 7).fill(Self.outsideTint)).padding(.horizontal, -8)
         case .app(let name, let detail, let quit):
             HStack(spacing: 10) {
+                tick(quit.map { [$0.id] } ?? [], name)
                 Image(systemName: "app").frame(width: 20).foregroundStyle(.secondary).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) { Text(name); Text(detail).font(.caption).foregroundStyle(.secondary) }
                 Spacer(minLength: 8)
                 work(r.average, r.gpu)
                 Text(size(r.memory)).monospacedDigit().frame(width: 66, alignment: .trailing)
-                if let quit { quitCodex(quit).fixedSize().frame(width: 106, alignment: .trailing) } else { Color.clear.frame(width: 106, height: 1) }
+                if !picking, let quit { quitCodex(quit).fixedSize().frame(width: 106, alignment: .trailing) } else { Color.clear.frame(width: 106, height: 1) }
             }
         }
+    }
+
+    // MARK: Choosing several
+
+    private func bunches(_ s: Snapshot) -> [Bunch] { Choose.bunches(s, who: model.shownWho, outside: model.showOutside, pins: model.pins) }
+    private func flip(_ ids: [String]) { if Tick.of(ids, chosen) == .on { chosen.subtract(ids) } else { chosen.formUnion(ids) } }
+    /// The checkbox of a row. A row that cannot be turned off keeps the space, so that names stay in line.
+    @ViewBuilder private func tick(_ ids: [String], _ label: String) -> some View {
+        if picking { if ids.isEmpty { Color.clear.frame(width: 22, height: 22) } else { Tick(state: Tick.of(ids, chosen), label: label) { flip(ids) } } }
+    }
+    private func pickBar(_ s: Snapshot) -> some View {
+        let all = bunches(s), picked = Choose.only(all, chosen), things = picked.flatMap(\.things), ids = all.flatMap(\.things).map(\.id)
+        return HStack(spacing: 12) {
+            Text(things.isEmpty ? "Tick what you want to turn off" : "\(things.count) selected, about \(size(things.reduce(0) { $0 + $1.memory }))").monospacedDigit()
+            Button(things.count == ids.count ? "Select none" : "Select everything") { chosen = things.count == ids.count ? [] : Set(ids) }.buttonStyle(.link).disabled(ids.isEmpty)
+            Spacer()
+            Button("Cancel") { picking = false; chosen = [] }.keyboardShortcut(.cancelAction)
+            Button("Turn off selected") { offer = Offer(title: "Turn off \(things.count == 1 ? "1 thing" : "\(things.count) things")?", bunches: picked, on: Set(things.map(\.id)), asked: s) }.keyboardShortcut(.defaultAction).disabled(things.isEmpty)
+        }.padding(.horizontal, 16).padding(.vertical, 12)
+    }
+    /// The button of a section without a session. What the person chose to keep starts unticked.
+    private func offerAll(_ id: String) {
+        guard let s = model.snap, let b = bunches(s).first(where: { $0.id == id }) else { return }
+        offer = Offer(title: id == "outside" ? "Turn off your other apps and programs?" : "Turn off what is not linked to a session?", bunches: [b], on: Set(b.things.filter { !$0.kept }.map(\.id)), asked: s)
     }
 
     static let outsideTint = Color(light: 0xf3effb, dark: 0x2a2536)
@@ -456,6 +514,7 @@ struct ContentView: View {
     /// The app behind all Codex sessions. Its memory cannot be divided between them.
     private func codexCard(_ c: CodexApp) -> some View {
         HStack(spacing: 8) {
+            tick(c.asApp.map { [$0.id] } ?? [], "Codex app")
             VStack(alignment: .leading, spacing: 3) {
                 Text("Codex app").font(.headline)
                 Text("Its windows, and the one program that runs all Codex sessions").font(.callout).foregroundStyle(.secondary).lineLimit(1)
@@ -464,7 +523,7 @@ struct ContentView: View {
             if c.gpu + c.graphicsGPU >= 1 || model.sortBy == .gpu { Text("\(Int((c.gpu + c.graphicsGPU).rounded()))% GPU").font(.callout).foregroundStyle(.secondary).monospacedDigit() }
             Text("\(Int((c.average + c.graphicsAverage).rounded()))% CPU").font(.callout).foregroundStyle(.secondary).monospacedDigit()
             Text(size(c.memory + c.graphicsMemory)).font(.headline).monospacedDigit()
-            if let o = c.asApp { quitCodex(o).fixedSize() }
+            if !picking, let o = c.asApp { quitCodex(o).fixedSize() }
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
@@ -474,12 +533,14 @@ struct ContentView: View {
     private func outsideCard(_ list: [Outside]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
+                tick(list.filter(\.canQuit).map(\.id), "Everything outside")
                 Text(model.snap?.hasCodex == true ? "Outside Claude and Codex" : "Outside Claude").font(.headline)
                 Text("Your other apps, macOS and security software").font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 if list.reduce(0) { $0 + $1.gpu } >= 1 || model.sortBy == .gpu { Text("\(Int((list.reduce(0) { $0 + $1.gpu }).rounded()))% GPU").font(.callout).foregroundStyle(.secondary).monospacedDigit() }
                 Text("\(Int(list.reduce(0) { $0 + $1.average }.rounded()))% CPU").font(.callout).foregroundStyle(.secondary).monospacedDigit()
                 Text(size(list.reduce(0) { $0 + $1.memory })).font(.headline).monospacedDigit()
+                if !picking, list.contains(where: \.canQuit) { Button("Turn off all") { offerAll("outside") }.fixedSize().help("Shows everything here that can be turned off, so you can untick what should stay on") }
             }
             ForEach(list) { o in outsideRow(o, chip: false) }
         }
@@ -490,6 +551,7 @@ struct ContentView: View {
 
     private func outsideRow(_ o: Outside, chip: Bool) -> some View {
         HStack(spacing: 10) {
+            tick(o.canQuit ? [o.id] : [], o.name)
             Image(systemName: o.kind == .app ? "app.dashed" : o.kind == .program ? "terminal" : o.kind == .managed ? "lock.shield" : "gearshape.2").frame(width: 20).foregroundStyle(.secondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(o.name).lineLimit(1).truncationMode(.middle)
@@ -503,7 +565,7 @@ struct ContentView: View {
             Text(size(o.memory)).monospacedDigit().frame(width: 66, alignment: .trailing)
             ZStack(alignment: .trailing) {
                 Color.clear
-                if o.canQuit {
+                if o.canQuit, !picking {
                     Button(model.closing.contains(o.id) ? "Closing" : "Turn off") {
                         pending = Pending(title: o.kind == .app ? "Quit \(o.name)?" : "Turn off \(o.name)?",
                             message: o.kind == .app ? "It closes the normal way, so it can ask you to save anything unsaved." : "This is not part of Claude. Whatever uses it will stop, and it may lose unsaved work.", items: [], outside: o)
@@ -514,7 +576,7 @@ struct ContentView: View {
     }
 
     private func helpers(_ folded: [Item], _ g: Group, named: Bool) -> some View {
-        line(icon: "server.rack", title: "\(folded.count) leftover helpers", detail: "Their servers have closed, so nothing can use them", help: Self.about(folded[0]), link: nil, chip: named ? g : nil, show: nil, pin: nil, guess: false,
+        line(ids: folded.map(\.id), icon: "server.rack", title: "\(folded.count) leftover helpers", detail: "Their servers have closed, so nothing can use them", help: Self.about(folded[0]), link: nil, chip: named ? g : nil, show: nil, pin: nil, guess: false,
              memory: folded.reduce(0) { $0 + $1.memory }, cpu: folded.reduce(0) { $0 + $1.average },
              busy: folded.contains { model.closing.contains($0.id) }) { confirm(folded, g) }
     }
@@ -525,6 +587,7 @@ struct ContentView: View {
         let rows = g.items.filter { i in !folded.contains { $0.id == i.id } }
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
+                tick(g.items.map(\.id) + (Choose.engine(g).map { [$0.id] } ?? []), "All of \(g.title)")
                 Circle().fill(model.color(g)).frame(width: 10, height: 10).accessibilityHidden(true)
                 Text(g.title).font(.headline).lineLimit(1)
                 if model.snap?.hasCodex == true, let t = g.tool { Text(t.rawValue).font(.caption.weight(.medium)).padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill((t == .codex ? Color.chartCodex : .chartClaude).opacity(0.18))).fixedSize() }
@@ -538,7 +601,10 @@ struct ContentView: View {
                 if g.gpu >= 1 || model.sortBy == .gpu { Text("\(Int((g.gpu).rounded()))% GPU").font(.callout).foregroundStyle(.secondary).monospacedDigit() }
                 Text("\(Int(g.average.rounded()))% CPU").font(.callout).foregroundStyle(.secondary).monospacedDigit()
                 Text(size(g.memory)).font(.headline).monospacedDigit()
-                if g.canEnd {
+                if !picking, g.state == .unknown, !g.items.isEmpty {
+                    Button("Turn off all") { offerAll(g.id) }.fixedSize().help("Shows everything here, so you can untick what should stay on")
+                }
+                if g.canEnd, !picking {
                     let busy = model.closing.contains("end-" + g.id)
                     Button(busy ? "Closing" : "Turn off all") { confirmEnd(g) }.disabled(busy).fixedSize()
                         .help("For when you are done with this session. Turns off its browsers, tabs, servers and \(g.shared ? "commands" : "its own program"). The conversation is kept.")
@@ -565,13 +631,14 @@ struct ContentView: View {
 
     private func row(_ i: Item, _ g: Group, named: Bool = false) -> some View {
         let icon = i.kind == .tab ? "macwindow" : i.kind == .chrome ? "eye.slash" : "server.rack"
-        return line(icon: icon, title: i.title, detail: "\(i.needed && i.connected == 0 ? "\(i.detail), in use" : i.detail), started \(Scanner.ago(i.start))", help: Self.about(i), link: i.link, chip: named ? g : nil, show: i.kind != .chrome ? nil : (i.watch != nil, viewers.open.contains(i.id), { viewers.toggle(i, session: g.title) }),
+        return line(ids: [i.id], icon: icon, title: i.title, detail: "\(i.needed && i.connected == 0 ? "\(i.detail), in use" : i.detail), started \(Scanner.ago(i.start))", help: Self.about(i), link: i.link, chip: named ? g : nil, show: i.kind != .chrome ? nil : (i.watch != nil, viewers.open.contains(i.id), { viewers.toggle(i, session: g.title) }),
                     pin: i.leftover ? nil : (model.isPinned(i, g), { model.togglePin(i, g) }), guess: i.guess, memory: i.memory,
                     cpu: i.average, gpu: i.gpu, busy: model.closing.contains(i.id)) { confirm([i], g) }
     }
 
-    private func line(icon: String, title: String, detail: String, help: String, link: URL?, chip: Group? = nil, show: (can: Bool, open: Bool, toggle: () -> Void)?, pin: (on: Bool, toggle: () -> Void)?, guess: Bool, memory: UInt64, cpu: Double, gpu: Double = 0, busy: Bool, off: @escaping () -> Void) -> some View {
+    private func line(ids: [String], icon: String, title: String, detail: String, help: String, link: URL?, chip: Group? = nil, show: (can: Bool, open: Bool, toggle: () -> Void)?, pin: (on: Bool, toggle: () -> Void)?, guess: Bool, memory: UInt64, cpu: Double, gpu: Double = 0, busy: Bool, off: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
+            tick(ids, title)
             Image(systemName: icon).frame(width: 20).foregroundStyle(.secondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -607,8 +674,8 @@ struct ContentView: View {
                         .accessibilityLabel(pin.on ? "Stop keeping \(title)" : "Keep \(title)")
                 }
             }.frame(width: 18, height: 18)
-            Button(busy ? "Closing" : "Turn off", action: off).disabled(busy).frame(width: 78, alignment: .trailing)
-                .accessibilityLabel("Turn off \(title)")
+            if !picking { Button(busy ? "Closing" : "Turn off", action: off).disabled(busy).frame(width: 78, alignment: .trailing)
+                .accessibilityLabel("Turn off \(title)") }
         }
     }
 
@@ -638,6 +705,7 @@ struct ContentView: View {
 
     private func engine(_ g: Group, named: Bool) -> some View {
         HStack(spacing: 10) {
+            tick(Choose.engine(g).map { [$0.id] } ?? [], g.shared ? "Commands of \(g.title)" : "The session \(g.title)")
             Image(systemName: "bubble.left").frame(width: 20).foregroundStyle(.secondary).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(g.shared ? "Commands it runs" : "The session itself")
@@ -649,7 +717,7 @@ struct ContentView: View {
             Spacer(minLength: 8)
             work((g.otherAverage + g.finished), g.otherGPU)
             Text(size(g.otherMemory)).monospacedDigit().frame(width: 66, alignment: .trailing)
-            if g.canFree {
+            if picking { EmptyView() } else if g.canFree {
                 Button(model.closing.contains(g.id) ? "Closing" : "Free memory") {
                     pending = Pending(title: "Free the memory of \(g.title)?",
                         message: "The conversation stays in Claude and carries on when you send it a message. A timer or repeating task set inside this session will stop.",
